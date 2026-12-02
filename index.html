@@ -138,7 +138,7 @@ function viewRep(m){const f=range(),E=all().filter(e=>e.start>=f);const bp={},bc
  const tbl=(o,lab)=>{const k=Object.keys(o).sort((a,b)=>o[b]-o[a]);return k.length?k.map(x=>`<div class="rep"><div><span>${esc(lab(x))}</span><b>${dec(o[x])} h</b></div><div class="bar" style="width:${Math.max(2,o[x]/T*100)}%"></div></div>`).join(''):'<div class="empty">Keine Einträge im Zeitraum.</div>'};
  m.innerHTML=`<div class="chips">${[['day','Heute'],['week','Woche'],['month','Monat'],['all','Alles']].map(x=>`<button class="chip ${period===x[0]?'sel':''}" data-a="per" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>
  <h2>Gesamt: ${dec(T)} h</h2><h2>Nach Projekt</h2>${tbl(bp,id=>P(id).nr+'  '+P(id).name)}<h2>Nach Tätigkeit</h2>${tbl(bc,x=>x)}
- <div class="tools"><button class="btn alt" data-a="csv">Zeitraum als CSV exportieren</button></div>`}
+ <div class="tools"><button class="btn" data-a="xlsx">Als Excel exportieren</button><button class="btn alt" data-a="csv">Als CSV</button></div>`}
 function viewSet(m){m.innerHTML=`<h2>Dein Name (für den Export)</h2><div class="form two"><input type="text" id="myname" placeholder="Vor- und Nachname" aria-label="Dein Name" value="${esc(S.name||'')}"><button class="btn" data-a="savename">Speichern</button></div><h2>Neues Projekt</h2><div class="form"><input type="text" id="pn" placeholder="Nr." aria-label="Projektnummer"><input type="text" id="pm" placeholder="Kurzbezeichnung" aria-label="Kurzbezeichnung"><button class="btn" data-a="addp">Anlegen</button></div>
  <h2>Projekte</h2>${S.projects.slice().sort((a,b)=>a.nr.localeCompare(b.nr,'de',{numeric:true})).map(p=>`<div class="srow ${p.arch?'arch':''}"><span class="nr">${esc(p.nr)}</span><span class="nm">${esc(p.name)}</span><button class="chip" data-a="renp" data-v="${p.id}">Ändern</button><button class="chip" data-a="arch" data-v="${p.id}">${p.arch?'Aktivieren':'Archivieren'}</button></div>`).join('')}
  <h2>Tätigkeiten</h2>${S.cats.map(c=>`<div class="srow"><span class="nm">${esc(c)}</span><button class="chip" data-a="renc" data-v="${esc(c)}">Ändern</button><button class="chip" data-a="delc" data-v="${esc(c)}" aria-label="Entfernen">✕</button></div>`).join('')}
@@ -151,6 +151,41 @@ function dlg(id){const e=id?all().find(x=>x.id===id):{pid:S.projects[0]?.id,cat:
  <label>Tätigkeit</label><select id="dc">${S.cats.concat(S.cats.includes(e.cat)?[]:[e.cat]).map(c=>`<option ${c===e.cat?'selected':''}>${esc(c)}</option>`).join('')}</select>
  <label>Beginn</label><input type="datetime-local" id="ds" value="${tl(e.start)}"><label>Ende</label><input type="datetime-local" id="de" value="${tl(e.end)}">
  <div class="acts">${id?'<button class="btn del" data-a="dd" data-v="'+id+'">Löschen</button>':''}<button class="btn alt" data-a="dx">Abbrechen</button><button class="btn" data-a="ds" data-v="${id||''}">Speichern</button></div>`;d.showModal()}
+/*XLSX*/
+function crc32(u){let c,t=crc32.t;if(!t){t=crc32.t=[];for(let n=0;n<256;n++){c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}}c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=t[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0}
+function zipBlob(files,mime){const te=new TextEncoder(),parts=[],cen=[];let off=0;const w16=v=>[v&255,v>>8&255],w32=v=>[v&255,v>>8&255,v>>16&255,v>>24&255];
+ files.forEach(([name,txt])=>{const n=te.encode(name),d=te.encode(txt),crc=crc32(d);
+  const lh=new Uint8Array([0x50,0x4b,3,4,...w16(20),...w16(0),...w16(0),...w16(0),...w16(33),...w32(crc),...w32(d.length),...w32(d.length),...w16(n.length),...w16(0)]);
+  parts.push(lh,n,d);
+  cen.push(new Uint8Array([0x50,0x4b,1,2,...w16(20),...w16(20),...w16(0),...w16(0),...w16(0),...w16(33),...w32(crc),...w32(d.length),...w32(d.length),...w16(n.length),...w16(0),...w16(0),...w16(0),...w16(0),...w32(0),...w32(off)]),n);
+  off+=lh.length+n.length+d.length});
+ let cl=0;cen.forEach(x=>cl+=x.length);
+ const end=new Uint8Array([0x50,0x4b,5,6,...w16(0),...w16(0),...w16(files.length),...w16(files.length),...w32(cl),...w32(off),...w16(0)]);
+ return new Blob([...parts,...cen,end],{type:mime})}
+function makeXlsx(E){const NS='xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"',X='<?xml version="1.0" encoding="UTF-8" standalone="yes"?>';
+ const H=['Name','Datum','Kalenderwoche','Monat','Projektnr.','Kurzbezeichnung','Tätigkeit','Beginn','Ende','Stunden'];
+ const col=i=>String.fromCharCode(65+i);
+ const sc=(i,r,t,st)=>`<c r="${col(i)}${r}" t="inlineStr"${st?` s="${st}"`:''}><is><t xml:space="preserve">${esc(t)}</t></is></c>`;
+ const nc=(i,r,v,st)=>`<c r="${col(i)}${r}" s="${st}"><v>${v}</v></c>`;
+ const ser=ts=>{const d=new Date(ts);return(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())-Date.UTC(1899,11,30))/864e5};
+ const tf=ts=>{const d=new Date(ts);return(d.getHours()*3600+d.getMinutes()*60+d.getSeconds())/86400};
+ let rows=`<row r="1">${H.map((h,i)=>sc(i,1,h,1)).join('')}</row>`;
+ E.forEach((e,k)=>{const r=k+2;rows+=`<row r="${r}">${sc(0,r,S.name)}${nc(1,r,ser(e.start),2)}${sc(2,r,kw(e.start))}${sc(3,r,mo(e.start))}${sc(4,r,P(e.pid).nr)}${sc(5,r,P(e.pid).name)}${sc(6,r,e.cat)}${nc(7,r,tf(e.start),3)}${nc(8,r,tf(e.end),3)}${nc(9,r,Math.round((e.end-e.start)/36e5*1e4)/1e4,4)}</row>`});
+ const n=E.length+1,W=[18,12,15,10,12,28,34,9,9,10];
+ const sheet=`${X}<worksheet ${NS}><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols>${W.map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join('')}</cols><sheetData>${rows}</sheetData><autoFilter ref="A1:J${n}"/></worksheet>`;
+ const xf=(f,n)=>`<xf numFmtId="${n}" fontId="${f}" fillId="0" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1"/>`;
+ const styles=`${X}<styleSheet ${NS}><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5">${xf(0,0)}${xf(1,0)}${xf(0,14)}${xf(0,20)}${xf(0,2)}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+ const R='http://schemas.openxmlformats.org/officeDocument/2006/relationships',PR='http://schemas.openxmlformats.org/package/2006/relationships',T='application/vnd.openxmlformats-officedocument.spreadsheetml.';
+ return zipBlob([
+  ['[Content_Types].xml',`${X}<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${T}sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${T}worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${T}styles+xml"/></Types>`],
+  ['_rels/.rels',`${X}<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/officeDocument" Target="xl/workbook.xml"/></Relationships>`],
+  ['xl/workbook.xml',`${X}<workbook ${NS} xmlns:r="${R}"><sheets><sheet name="Arbeitszeit" sheetId="1" r:id="rId1"/></sheets><definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">Arbeitszeit!$A$1:$J$${n}</definedName></definedNames></workbook>`],
+  ['xl/_rels/workbook.xml.rels',`${X}<Relationships xmlns="${PR}"><Relationship Id="rId1" Type="${R}/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="${R}/styles" Target="styles.xml"/></Relationships>`],
+  ['xl/styles.xml',styles],['xl/worksheets/sheet1.xml',sheet]],T+'sheet')}
+/*END*/
+function xlsx(){if(!S.name){const n=prompt('Dein Name für den Export (wird gespeichert)');if(n===null)return;S.name=n.trim();save()}
+ const f=range(),E=all().filter(e=>e.start>=f).sort((a,b)=>a.start-b.start);if(!E.length){alert('Keine Einträge im Zeitraum.');return}
+ dl('arbeitszeit.xlsx',makeXlsx(E),'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')}
 function kw(ts){const d=new Date(ts);d.setHours(0,0,0,0);d.setDate(d.getDate()+3-(d.getDay()+6)%7);const w=new Date(d.getFullYear(),0,4);return d.getFullYear()+'-KW'+pad(1+Math.round(((d-w)/864e5-3+(w.getDay()+6)%7)/7))}
 function mo(ts){const d=new Date(ts);return d.getFullYear()+'-'+pad(d.getMonth()+1)}
 function csv(){if(!S.name){const n=prompt('Dein Name für den Export (wird gespeichert)');if(n===null)return;S.name=n.trim();save()}const f=range(),r=[['Name','Datum','Kalenderwoche','Monat','Projektnr.','Kurzbezeichnung','Tätigkeit','Beginn','Ende','Stunden']];
@@ -166,6 +201,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b
  else if(a==='stop')stopRun();
  else if(a==='per')period=v;
  else if(a==='csv'){csv();return}
+ else if(a==='xlsx'){xlsx();return}
  else if(a==='new'){dlg();return}
  else if(a==='edit'){dlg(v);return}
  else if(a==='dx'){$('#dlg').close();return}
