@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#1B2A34">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg">
+<title>Arbeitszeit</title>
+<style>
+:root{--paper:#EEF1F2;--ink:#1B2A34;--steel:#2F5D7C;--hazard:#F2B705;--concrete:#C9CFD3;--line:#D5DADD;--white:#fff;--muted:#5E6B74}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{font:16px/1.4 Bahnschrift,"Segoe UI",Roboto,system-ui,sans-serif;background:var(--paper);color:var(--ink);padding-bottom:env(safe-area-inset-bottom)}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:3px solid var(--steel);outline-offset:2px}
+.wrap{max-width:760px;margin:0 auto}
+#bar{position:sticky;top:0;z-index:5;padding:calc(10px + env(safe-area-inset-top)) 16px 10px;background:var(--concrete);transition:background .2s}
+#bar.on{background:var(--hazard)}
+#bar .wrap{display:flex;align-items:center;gap:12px}
+#bar .t{flex:1;min-width:0}
+#bar .who{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#bar .cat{font-size:14px;color:#3a464e}
+#clock{font-size:26px;font-variant-numeric:tabular-nums;font-weight:700;letter-spacing:.02em}
+.stop{background:var(--ink);color:#fff;border-radius:6px;padding:10px 16px;font-weight:600}
+nav{display:flex;gap:4px;padding:10px 16px 0;border-bottom:1px solid var(--line);overflow-x:auto}
+nav button{padding:10px 14px;border-bottom:3px solid transparent;color:var(--muted);font-weight:600;white-space:nowrap}
+nav button.sel{color:var(--ink);border-color:var(--steel)}
+main{padding:14px 16px 40px}
+h2{font-size:15px;margin:22px 0 8px;color:var(--muted);font-weight:600}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--concrete);background:var(--white);border-radius:6px;padding:7px 11px;font-size:14px}
+.chip.sel{background:var(--ink);color:#fff;border-color:var(--ink)}
+.tools{display:flex;gap:8px;margin:14px 0 6px}
+input[type=text],input[type=search],input[type=datetime-local],select{border:1px solid var(--concrete);background:var(--white);border-radius:6px;padding:9px 10px;min-width:0}
+.tools input{flex:1}
+.fbtn{border:1px solid var(--concrete);border-radius:6px;padding:0 12px;background:var(--white);font-size:14px}
+.fbtn.sel{background:var(--steel);color:#fff;border-color:var(--steel)}
+.row{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:11px 8px 11px 10px;border-bottom:1px solid var(--line);border-left:4px solid transparent;background:transparent}
+.row:hover{background:#e4e9eb}
+.row.act{border-left-color:var(--hazard);background:#fbf1cc}
+.row .nr{font-weight:700;font-variant-numeric:tabular-nums;min-width:74px}
+.row .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.row .tm{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px}
+.star{font-size:22px;line-height:1;padding:4px 6px;color:var(--concrete)}
+.star.f{color:var(--hazard)}
+.day{display:flex;justify-content:space-between;font-weight:600;margin:20px 0 4px}
+.empty{color:var(--muted);padding:18px 4px}
+.bar{height:6px;background:var(--steel);border-radius:3px;margin-top:5px}
+.rep{padding:9px 4px;border-bottom:1px solid var(--line)}
+.rep div{display:flex;justify-content:space-between;gap:10px}
+.btn{background:var(--steel);color:#fff;border-radius:6px;padding:10px 14px;font-weight:600}
+.btn.alt{background:var(--white);color:var(--ink);border:1px solid var(--concrete)}
+.btn.del{background:#fff;color:#a32a1f;border:1px solid #e3b7b2}
+.form{display:grid;grid-template-columns:110px 1fr auto;gap:8px}
+.form.two{grid-template-columns:1fr auto}
+dialog{border:0;border-radius:10px;padding:18px;width:min(92vw,420px)}
+dialog::backdrop{background:rgba(27,42,52,.5)}
+dialog label{display:block;font-size:14px;color:var(--muted);margin:10px 0 3px}
+dialog select,dialog input{width:100%}
+.acts{display:flex;gap:8px;margin-top:18px;justify-content:flex-end}
+.small{font-size:13px;color:var(--muted);margin:6px 0}
+.arch{opacity:.55}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div id="bar"><div class="wrap"><div class="t"><div class="who" id="who"></div><div class="cat" id="cat"></div></div><div id="clock">0:00:00</div><button class="stop" data-a="stop" id="stop" hidden>Stopp</button></div></div>
+<div class="wrap">
+<nav id="nav"></nav>
+<main id="main"></main>
+</div>
+<dialog id="dlg"></dialog>
+<input type="file" id="imp" accept=".json" hidden>
+<script>
+const K='zeit-v1';
+const CATS=['Kostenschätzung','Leistungsverzeichnis / Ausschreibung','Honorarangebot','Planung / Entwurf','Bauüberwachung / Baustelle','Protokolle','Abstimmung / Telefonate','Social Media','Büroorganisation','Sonderauftrag','Weiterbildung'];
+function seed(){return{projects:[{id:'p1',nr:'INT-01',name:'Büroorganisation',fav:true,arch:false},{id:'p2',nr:'INT-02',name:'Social Media',fav:false,arch:false},{id:'p3',nr:'INT-03',name:'Weiterbildung',fav:false,arch:false}],cats:CATS.slice(),entries:[],running:null,selCat:CATS[0]}}
+function load(){try{const s=JSON.parse(localStorage.getItem(K));if(s&&s.projects)return s}catch(e){}return seed()}
+let S=load(),view='erf',q='',favOnly=false,period='week';
+function save(){try{localStorage.setItem(K,JSON.stringify(S))}catch(e){}}
+const $=s=>document.querySelector(s);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>Math.random().toString(36).slice(2,10);
+const P=id=>S.projects.find(p=>p.id===id)||{nr:'?',name:'(gelöscht)'};
+const pad=n=>String(n).padStart(2,'0');
+const clock=ms=>{const s=Math.floor(ms/1e3);return Math.floor(s/3600)+':'+pad(Math.floor(s/60)%60)+':'+pad(s%60)};
+const hm=ms=>{const m=Math.round(ms/6e4);return Math.floor(m/60)+':'+pad(m%60)};
+const dec=ms=>(ms/36e5).toFixed(2).replace('.',',');
+const tl=ts=>{const d=new Date(ts-new Date(ts).getTimezoneOffset()*6e4);return d.toISOString().slice(0,16)};
+const day0=ts=>{const d=new Date(ts);d.setHours(0,0,0,0);return d.getTime()};
+function all(){const l=S.entries.slice();if(S.running)l.push({id:'run',pid:S.running.pid,cat:S.running.cat,start:S.running.start,end:Date.now()});return l}
+function stopRun(){const r=S.running;if(!r)return;const end=Date.now();if(end-r.start>=1000)S.entries.push({id:uid(),pid:r.pid,cat:r.cat,start:r.start,end});S.running=null}
+function startRun(pid,cat){stopRun();S.running={pid,cat,start:Date.now()}}
+function head(){const r=S.running,b=$('#bar');b.classList.toggle('on',!!r);$('#stop').hidden=!r;
+ $('#who').textContent=r?P(r.pid).nr+'  '+P(r.pid).name:'Keine Zeit läuft';
+ $('#cat').textContent=r?r.cat:'Projekt antippen, um zu starten';tick()}
+function tick(){$('#clock').textContent=S.running?clock(Date.now()-S.running.start):'0:00:00'}
+setInterval(()=>{tick();if(S.running&&view==='erf')renderList()},1000);
+function nav(){const t=[['erf','Erfassen'],['log','Protokoll'],['rep','Auswertung'],['set','Einstellungen']];
+ $('#nav').innerHTML=t.map(x=>`<button data-a="view" data-v="${x[0]}" class="${view===x[0]?'sel':''}">${x[1]}</button>`).join('')}
+function render(){nav();head();const m=$('#main');
+ if(view==='erf'){m.innerHTML=`<h2>Tätigkeit</h2><div class="chips">${S.cats.map(c=>`<button class="chip ${c===S.selCat?'sel':''}" data-a="cat" data-v="${esc(c)}">${esc(c)}</button>`).join('')}</div>
+ <div class="tools"><input type="search" id="q" placeholder="Projekt suchen" value="${esc(q)}" aria-label="Projekt suchen"><button class="fbtn ${favOnly?'sel':''}" data-a="fav">★ Favoriten</button></div><div id="pl"></div>`;
+  $('#q').oninput=e=>{q=e.target.value;renderList()};renderList()}
+ else if(view==='log')viewLog(m);else if(view==='rep')viewRep(m);else viewSet(m)}
+function renderList(){const el=$('#pl');if(!el)return;const t0=day0(Date.now()),E=all();
+ const sum={},last={};E.forEach(e=>{last[e.pid]=Math.max(last[e.pid]||0,e.end);if(e.end>t0)sum[e.pid]=(sum[e.pid]||0)+e.end-Math.max(e.start,t0)});
+ const s=q.toLowerCase();
+ const L=S.projects.filter(p=>!p.arch&&(!favOnly||p.fav)&&(p.nr+' '+p.name).toLowerCase().includes(s))
+  .sort((a,b)=>(b.fav-a.fav)||((last[b.id]||0)-(last[a.id]||0))||a.nr.localeCompare(b.nr,'de',{numeric:true}));
+ el.innerHTML=L.length?L.map(p=>{const act=S.running&&S.running.pid===p.id;
+  return`<div class="row ${act?'act':''}" role="button" tabindex="0" data-a="start" data-v="${p.id}"><button class="star ${p.fav?'f':''}" data-a="star" data-v="${p.id}" aria-label="Favorit">${p.fav?'★':'☆'}</button><span class="nr">${esc(p.nr)}</span><span class="nm">${esc(p.name)}</span><span class="tm">${sum[p.id]?hm(sum[p.id]):''}</span></div>`}).join(''):'<div class="empty">Keine Projekte gefunden. Lege unter „Einstellungen“ ein Projekt an.</div>'}
+function viewLog(m){const E=all().sort((a,b)=>b.start-a.start);let h='<div class="tools"><button class="btn" data-a="new">Eintrag nachtragen</button></div>';
+ if(!E.length)h+='<div class="empty">Noch keine Einträge.</div>';let cur='',tot={};
+ E.forEach(e=>{const k=day0(e.start);tot[k]=(tot[k]||0)+e.end-e.start});
+ E.forEach(e=>{const k=day0(e.start);if(k!==cur){cur=k;h+=`<div class="day"><span>${new Date(k).toLocaleDateString('de-DE',{weekday:'long',day:'2-digit',month:'2-digit',year:'numeric'})}</span><span>${hm(tot[k])} h</span></div>`}
+  const t=x=>new Date(x).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+  h+=`<button class="row" data-a="edit" data-v="${e.id}"><span class="nr">${esc(P(e.pid).nr)}</span><span class="nm">${esc(P(e.pid).name)}<br><small class="small">${esc(e.cat)}</small></span><span class="tm">${t(e.start)}–${e.id==='run'?'läuft':t(e.end)}<br>${hm(e.end-e.start)} h</span></button>`});
+ m.innerHTML=h}
+function range(){const n=new Date(),t=day0(n);if(period==='day')return t;if(period==='week')return t-((n.getDay()+6)%7)*864e5;if(period==='month')return new Date(n.getFullYear(),n.getMonth(),1).getTime();return 0}
+function viewRep(m){const f=range(),E=all().filter(e=>e.start>=f);const bp={},bc={};let T=0;
+ E.forEach(e=>{const d=e.end-e.start;T+=d;bp[e.pid]=(bp[e.pid]||0)+d;bc[e.cat]=(bc[e.cat]||0)+d});
+ const tbl=(o,lab)=>{const k=Object.keys(o).sort((a,b)=>o[b]-o[a]);return k.length?k.map(x=>`<div class="rep"><div><span>${esc(lab(x))}</span><b>${dec(o[x])} h</b></div><div class="bar" style="width:${Math.max(2,o[x]/T*100)}%"></div></div>`).join(''):'<div class="empty">Keine Einträge im Zeitraum.</div>'};
+ m.innerHTML=`<div class="chips">${[['day','Heute'],['week','Woche'],['month','Monat'],['all','Alles']].map(x=>`<button class="chip ${period===x[0]?'sel':''}" data-a="per" data-v="${x[0]}">${x[1]}</button>`).join('')}</div>
+ <h2>Gesamt: ${dec(T)} h</h2><h2>Nach Projekt</h2>${tbl(bp,id=>P(id).nr+'  '+P(id).name)}<h2>Nach Tätigkeit</h2>${tbl(bc,x=>x)}
+ <div class="tools"><button class="btn alt" data-a="csv">Zeitraum als CSV exportieren</button></div>`}
+function viewSet(m){m.innerHTML=`<h2>Neues Projekt</h2><div class="form"><input type="text" id="pn" placeholder="Nr." aria-label="Projektnummer"><input type="text" id="pm" placeholder="Kurzbezeichnung" aria-label="Kurzbezeichnung"><button class="btn" data-a="addp">Anlegen</button></div>
+ <h2>Projekte</h2>${S.projects.slice().sort((a,b)=>a.nr.localeCompare(b.nr,'de',{numeric:true})).map(p=>`<div class="row ${p.arch?'arch':''}"><span class="nr">${esc(p.nr)}</span><span class="nm">${esc(p.name)}</span><button class="chip" data-a="renp" data-v="${p.id}">Ändern</button><button class="chip" data-a="arch" data-v="${p.id}">${p.arch?'Aktivieren':'Archivieren'}</button></div>`).join('')}
+ <h2>Tätigkeiten</h2><div class="chips">${S.cats.map(c=>`<button class="chip" data-a="delc" data-v="${esc(c)}" title="Entfernen">${esc(c)} ✕</button>`).join('')}</div>
+ <div class="form two" style="margin-top:10px"><input type="text" id="cn" placeholder="Neue Tätigkeit" aria-label="Neue Tätigkeit"><button class="btn" data-a="addc">Hinzufügen</button></div>
+ <h2>Datensicherung</h2><div class="tools"><button class="btn alt" data-a="exp">Sichern (JSON)</button><button class="btn alt" data-a="imp">Wiederherstellen</button></div>
+ <p class="small">Die Daten liegen nur auf diesem Gerät. Smartphone und Rechner gleichst du über Sichern und Wiederherstellen ab.</p>`}
+function dlg(id){const e=id?all().find(x=>x.id===id):{pid:S.projects[0]?.id,cat:S.selCat,start:Date.now()-36e5,end:Date.now()};
+ if(id==='run'){alert('Stoppe zuerst die laufende Zeit.');return}
+ const d=$('#dlg');d.innerHTML=`<label>Projekt</label><select id="dp">${S.projects.map(p=>`<option value="${p.id}" ${p.id===e.pid?'selected':''}>${esc(p.nr)}  ${esc(p.name)}</option>`).join('')}</select>
+ <label>Tätigkeit</label><select id="dc">${S.cats.concat(S.cats.includes(e.cat)?[]:[e.cat]).map(c=>`<option ${c===e.cat?'selected':''}>${esc(c)}</option>`).join('')}</select>
+ <label>Beginn</label><input type="datetime-local" id="ds" value="${tl(e.start)}"><label>Ende</label><input type="datetime-local" id="de" value="${tl(e.end)}">
+ <div class="acts">${id?'<button class="btn del" data-a="dd" data-v="'+id+'">Löschen</button>':''}<button class="btn alt" data-a="dx">Abbrechen</button><button class="btn" data-a="ds" data-v="${id||''}">Speichern</button></div>`;d.showModal()}
+function csv(){const f=range(),r=[['Datum','Projektnr.','Kurzbezeichnung','Tätigkeit','Beginn','Ende','Stunden']];
+ all().filter(e=>e.start>=f).sort((a,b)=>a.start-b.start).forEach(e=>r.push([new Date(e.start).toLocaleDateString('de-DE'),P(e.pid).nr,P(e.pid).name,e.cat,new Date(e.start).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}),new Date(e.end).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'}),dec(e.end-e.start)]));
+ dl('arbeitszeit.csv','\ufeff'+r.map(x=>x.map(c=>'"'+String(c).replace(/"/g,'""')+'"').join(';')).join('\r\n'),'text/csv')}
+function dl(n,t,mime){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([t],{type:mime}));a.download=n;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5e3)}
+document.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a,v=b.dataset.v;
+ if(a==='view'){view=v}
+ else if(a==='cat'){S.selCat=v;if(S.running&&S.running.cat!==v)startRun(S.running.pid,v)}
+ else if(a==='fav')favOnly=!favOnly;
+ else if(a==='star'){const p=P(v);p.fav=!p.fav}
+ else if(a==='start'){if(!(S.running&&S.running.pid===v&&S.running.cat===S.selCat))startRun(v,S.selCat)}
+ else if(a==='stop')stopRun();
+ else if(a==='per')period=v;
+ else if(a==='csv'){csv();return}
+ else if(a==='new'){dlg();return}
+ else if(a==='edit'){dlg(v);return}
+ else if(a==='dx'){$('#dlg').close();return}
+ else if(a==='dd'){if(!confirm('Eintrag löschen?'))return;S.entries=S.entries.filter(x=>x.id!==v);$('#dlg').close()}
+ else if(a==='ds'){const s=new Date($('#ds').value).getTime(),en=new Date($('#de').value).getTime();if(!(en>s)){alert('Das Ende muss nach dem Beginn liegen.');return}
+  const o={pid:$('#dp').value,cat:$('#dc').value,start:s,end:en};if(v)Object.assign(S.entries.find(x=>x.id===v),o);else S.entries.push({id:uid(),...o});$('#dlg').close()}
+ else if(a==='addp'){const n=$('#pn').value.trim(),m=$('#pm').value.trim();if(!n&&!m)return;S.projects.push({id:uid(),nr:n,name:m,fav:false,arch:false})}
+ else if(a==='renp'){const p=P(v),n=prompt('Projektnummer',p.nr);if(n===null)return;const m=prompt('Kurzbezeichnung',p.name);if(m===null)return;p.nr=n.trim();p.name=m.trim()}
+ else if(a==='arch'){const p=P(v);p.arch=!p.arch;if(p.arch&&S.running&&S.running.pid===v)stopRun()}
+ else if(a==='addc'){const c=$('#cn').value.trim();if(c&&!S.cats.includes(c))S.cats.push(c)}
+ else if(a==='delc'){if(S.cats.length>1&&confirm('Tätigkeit „'+v+'“ aus der Auswahl entfernen? Bestehende Einträge bleiben erhalten.')){S.cats=S.cats.filter(c=>c!==v);if(S.selCat===v)S.selCat=S.cats[0]}}
+ else if(a==='exp'){dl('arbeitszeit-sicherung.json',JSON.stringify(S),'application/json');return}
+ else if(a==='imp'){$('#imp').click();return}
+ save();render()});
+document.addEventListener('keydown',e=>{if((e.key==='Enter'||e.key===' ')&&e.target.matches('.row[data-a=start]')){e.preventDefault();e.target.click()}});
+$('#imp').onchange=e=>{const f=e.target.files[0];if(!f)return;f.text().then(t=>{try{const s=JSON.parse(t);if(!s.projects||!s.entries)throw 0;if(!confirm('Aktuelle Daten durch die Sicherung ersetzen?'))return;S=s;save();render()}catch(x){alert('Die Datei ist keine gültige Sicherung.')}});e.target.value=''};
+render();
+if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js').catch(()=>{});
+</script>
+</body>
+</html>
